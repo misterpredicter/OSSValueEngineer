@@ -1,0 +1,60 @@
+{
+  "_comment": "Mock HubSpot fixture (CA10). Native HubSpot object/property shape; the connector applies HUBSPOT_FIELD_MAP to normalize. Deals without an associatedCompanyId are SKIPPED (observed behavior). Amounts are USD dollars. All data fictional.",
+  "companies": [
+    {
+      "id": "HS-C-100",
+      "properties": {
+        "name": "Contoso Ltd",
+        "industry": "MANUFACTURING",
+        "numberofemployees": "1200",
+        "annualrevenue": "18500000"
+      }
+    },
+    {
+      "id": "HS-C-200",
+      "properties": {
+        "name": "Fabrikam Inc",
+        "industry": "RETAIL",
+        "numberofemployees": "800",
+        "annualrevenue": "12000000"
+      }
+    }
+  ],
+  "deals": [
+    {
+      "id": "HS-D-1000",
+      "associatedCompanyId": "HS-C-100",
+      "properties": {
+        "dealname": "Contoso Platform Expansion",
+        "dealstage": "presentationscheduled",
+        "amount": "120000",
+        "closedate": "2026-03-15",
+        "hubspot_owner_email": "rep@northwind.example",
+        "deal_currency_code": "USD"
+      }
+    },
+    {
+      "id": "HS-D-2000",
+      "associatedCompanyId": "HS-C-200",
+      "properties": {
+        "dealname": "Fabrikam Rollout",
+        "dealstage": "closedwon",
+        "amount": "90000",
+        "closedate": "2026-01-20",
+        "hubspot_owner_email": "rep@northwind.example",
+        "deal_currency_code": "USD"
+      }
+    },
+    {
+      "id": "HS-D-3000-orphan",
+      "properties": {
+        "dealname": "Unassociated Prospect (must be skipped)",
+        "dealstage": "appointmentscheduled",
+        "amount": "15000",
+        "closedate": "2026-05-01",
+        "hubspot_owner_email": "rep@northwind.example",
+        "deal_currency_code": "USD"
+      }
+    }
+  ]
+}

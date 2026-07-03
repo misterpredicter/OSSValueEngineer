@@ -1,0 +1,833 @@
+// OpenValue — canonical Prisma schema (blueprint §B.2). Owned by CA3; FROZEN after this file.
+// Portable types ONLY: String / Int / Float / Boolean / DateTime / Json.
+// No @db.* attributes, no native enum blocks, no scalar list fields. String enums + Zod at
+// the app layer. Money = Int minor units. Formulas = Json AST. Tenant key = workspaceId,
+// stamped server-side by TenantRepo. cuid() ids. Flip provider to "postgresql" for prod
+// with no schema edits (then apply prisma/rls.sql).
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// ── Identity / tenancy ───────────────────────────────────────────────
+model Workspace {
+  id                  String   @id @default(cuid())
+  name                String
+  slug                String   @unique
+  defaultCurrency     String   @default("USD")
+  ssoMode             String   @default("local") // local|oidc|saml
+  adminGlobalRead     Boolean  @default(false)
+  retentionPolicyJson Json?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model User {
+  id                String   @id @default(cuid())
+  workspaceId       String
+  email             String
+  name              String?
+  orgRole           String   @default("member") // owner|admin|manager|member|viewer
+  canEditFramework  Boolean  @default(false)
+  status            String   @default("active") // active|suspended
+  totpSeedCipher    String?
+  recoveryCodesHash String?
+  externalId        String?
+  passwordHash      String?  // scrypt self-describing: "scrypt$logN$r$p$saltHex$hashHex" (additive per NEEDS-SCHEMA.md, CA2)
+  passwordUpdatedAt DateTime? // rotation/expiry policy hook
+  createdAt         DateTime @default(now())
+
+  @@unique([workspaceId, email])
+  @@index([workspaceId])
+}
+
+model Team {
+  id          String @id @default(cuid())
+  workspaceId String
+  name        String
+
+  @@index([workspaceId])
+}
+
+model TeamMembership {
+  teamId String
+  userId String
+
+  @@id([teamId, userId])
+}
+
+model Session {
+  id          String    @id @default(cuid())
+  workspaceId String
+  userId      String
+  createdAt   DateTime  @default(now())
+  revokedAt   DateTime?
+
+  @@index([workspaceId])
+}
+
+// ── RBAC (object-level ACL, deny-by-default) ─────────────────────────
+model AclEntry {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  objectType    String
+  objectId      String
+  principalType String // user|team|role
+  principalId   String
+  permission    String // view|comment|edit|share|admin
+  createdAt     DateTime @default(now())
+
+  @@unique([objectType, objectId, principalType, principalId, permission])
+  @@index([workspaceId, objectType, objectId])
+}
+
+// ── CRM / deal ───────────────────────────────────────────────────────
+model Account {
+  id                String        @id @default(cuid())
+  workspaceId       String
+  name              String
+  industry          String?
+  numberOfEmployees Int?
+  annualRevenueMinor Int?
+  crmExternalId     String?
+  opportunities     Opportunity[]
+
+  @@index([workspaceId])
+}
+
+model Opportunity {
+  id            String        @id @default(cuid())
+  workspaceId   String
+  accountId     String
+  name          String
+  amountMinor   Int?
+  currency      String        @default("USD")
+  closeDate     DateTime?
+  stage         String?
+  status        String? // derived from CRM Is Won/Is Closed
+  ownerUserId   String?
+  crmExternalId String?
+  account       Account       @relation(fields: [accountId], references: [id])
+  businessCase  BusinessCase?
+
+  @@index([workspaceId, accountId])
+}
+
+// ── Value Framework (templates) ──────────────────────────────────────
+model ValueFramework {
+  id          String            @id @default(cuid())
+  workspaceId String            @unique
+  version     Int               @default(1)
+  name        String
+  useCases    UseCaseTemplate[]
+}
+
+model UseCaseTemplate {
+  id             String         @id @default(cuid())
+  frameworkId    String
+  name           String
+  description    String?
+  version        Int            @default(1)
+  valueCategory  String // cost|revenue|risk
+  parentUseCaseId String?
+  isVariant      Boolean        @default(false)
+  framework      ValueFramework @relation(fields: [frameworkId], references: [id])
+  calculations   Calculation[]
+
+  @@index([frameworkId])
+}
+
+model PropertyCategory {
+  id          String @id @default(cuid())
+  workspaceId String
+  name        String
+
+  @@index([workspaceId])
+}
+
+model PropertyValue {
+  id         String @id @default(cuid())
+  categoryId String
+  label      String
+}
+
+model UseCaseProperty {
+  useCaseId       String
+  propertyValueId String
+
+  @@id([useCaseId, propertyValueId])
+}
+
+model Calculation {
+  id              String           @id @default(cuid())
+  workspaceId     String
+  useCaseId       String? // set on TEMPLATE calc
+  useCaseCardId   String? // set on INSTANCE snapshot calc
+  name            String
+  mode            String           @default("projection") // projection|tracking
+  templateUseCase UseCaseTemplate? @relation(fields: [useCaseId], references: [id])
+  card            UseCaseCard?     @relation(fields: [useCaseCardId], references: [id])
+  inputs          CalcInput[]
+  subtotals       Subtotal[]
+  totals          Total[]
+  globalInputs    CalculationGlobalInput[]
+
+  @@index([workspaceId])
+  @@index([useCaseId])
+  @@index([useCaseCardId])
+}
+
+model CalcInput {
+  id                    String        @id @default(cuid())
+  workspaceId           String
+  calculationId         String
+  refName               String // stable id used in AST refs
+  displayName           String
+  type                  String // Number|Currency|Percentage|Duration|Text
+  unit                  String?
+  defaultValue          Float?
+  presetsJson           Json?
+  highlighted           Boolean       @default(false)
+  // instance-only (null on template):
+  category              String? // ReadilyAvailable|Internal|ImprovementMetric
+  valueNumber           Float?
+  valueMinor            Int? // money inputs use minor units
+  valueMode             String        @default("constant") // constant|timeseries
+  locked                Boolean       @default(false)
+  globalInputId         String?
+  linkedFromSubtotalId  String?
+  distributionPct       Float?
+  source                String?
+  assumption            Boolean       @default(false)
+  projectionSnapshotJson Json?
+  calculation           Calculation   @relation(fields: [calculationId], references: [id])
+  globalInput           GlobalInput?  @relation(fields: [globalInputId], references: [id])
+  measurements          Measurement[]
+  note                  Note?
+
+  @@index([calculationId])
+  @@index([workspaceId])
+}
+
+model Subtotal {
+  id            String      @id @default(cuid())
+  calculationId String
+  name          String
+  refName       String
+  ast           Json
+  isPrimary     Boolean     @default(false)
+  calculation   Calculation @relation(fields: [calculationId], references: [id])
+}
+
+model Total {
+  id            String      @id @default(cuid())
+  calculationId String
+  name          String
+  refName       String
+  ast           Json
+  shownOnCard   Boolean     @default(true)
+  calculation   Calculation @relation(fields: [calculationId], references: [id])
+}
+
+model GlobalInput {
+  id          String      @id @default(cuid())
+  workspaceId String
+  name        String
+  type        String
+  valueNumber Float?
+  valueMinor  Int?
+  isBenchmark Boolean     @default(false)
+  sourceUrl   String?
+  sampleSize  Int?
+  asOfDate    DateTime?
+  calcInputs  CalcInput[]
+
+  @@index([workspaceId])
+}
+
+model CalculationGlobalInput {
+  calculationId String
+  globalInputId String
+  calculation   Calculation @relation(fields: [calculationId], references: [id])
+
+  @@id([calculationId, globalInputId])
+}
+
+model RoiGuardrail {
+  id          String @id @default(cuid())
+  workspaceId String @unique
+  minRoi      Float?
+  maxRoi      Float?
+}
+
+model Note {
+  id          String    @id @default(cuid())
+  calcInputId String    @unique
+  body        String
+  citationUrl String?
+  calcInput   CalcInput @relation(fields: [calcInputId], references: [id])
+}
+
+model SupportingContent {
+  id          String  @id @default(cuid())
+  workspaceId String
+  useCaseId   String?
+  kind        String
+  title       String
+  url         String?
+
+  @@index([workspaceId])
+}
+
+// ── Business Case (instances) ────────────────────────────────────────
+model BusinessCase {
+  id                   String           @id @default(cuid())
+  workspaceId          String
+  opportunityId        String?          @unique
+  name                 String
+  ownerUserId          String
+  currency             String           @default("USD")
+  contractLengthMonths Int              @default(12)
+  frameworkVersionRef  Int
+  lifecycle            String           @default("draft") // draft|editing|saved|shared|closed_won|realization_active|renewal|closed_lost|archived
+  levelOfDetail        String           @default("LOW") // LOW|MEDIUM|HIGH
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  opportunity          Opportunity?     @relation(fields: [opportunityId], references: [id])
+  scenarios            Scenario[]
+  valueHypothesis      ValueHypothesis?
+  dealContext          DealContext?
+  survey               CustomerSurvey?
+  comments             Comment[]
+
+  @@index([workspaceId])
+}
+
+model ValueHypothesis {
+  id             String       @id @default(cuid())
+  businessCaseId String       @unique
+  templateKind   String?
+  priorities     String
+  challenges     String
+  futureState    String
+  generatedBy    String       @default("mock")
+  createdAt      DateTime     @default(now())
+  businessCase   BusinessCase @relation(fields: [businessCaseId], references: [id])
+}
+
+model DealContext {
+  id             String           @id @default(cuid())
+  businessCaseId String           @unique
+  accountOverview String?
+  notes          String?
+  contextQuality Int              @default(0)
+  businessCase   BusinessCase     @relation(fields: [businessCaseId], references: [id])
+  transcripts    CallTranscript[]
+}
+
+model CallTranscript {
+  id            String      @id @default(cuid())
+  dealContextId String
+  provider      String
+  externalId    String?
+  body          String
+  provenance    String      @default("transcript")
+  dealContext   DealContext @relation(fields: [dealContextId], references: [id])
+}
+
+model Scenario {
+  id               String        @id @default(cuid())
+  workspaceId      String
+  businessCaseId   String
+  name             String
+  kind             String        @default("baseline") // baseline|alternative|realization
+  isRealization    Boolean       @default(false)
+  contractTermsJson Json?
+  businessCase     BusinessCase  @relation(fields: [businessCaseId], references: [id])
+  cards            UseCaseCard[]
+  investment       Investment?
+  timeline         Timeline?
+  milestones       Milestone[]
+  valueSummary     ValueSummary?
+
+  @@index([businessCaseId])
+}
+
+model UseCaseCard {
+  id                String        @id @default(cuid())
+  workspaceId       String
+  scenarioId        String
+  templateUseCaseId String
+  templateVersionRef Int
+  name              String
+  description       String?
+  valueCategory     String
+  startMonth        Int?
+  endMonth          Int?
+  order             Int           @default(0)
+  scenario          Scenario      @relation(fields: [scenarioId], references: [id])
+  calculations      Calculation[]
+
+  @@index([scenarioId])
+}
+
+model Investment {
+  id          String          @id @default(cuid())
+  scenarioId  String          @unique
+  scenario    Scenario        @relation(fields: [scenarioId], references: [id])
+  fees        InvestmentFee[]
+}
+
+model InvestmentFee {
+  id            String     @id @default(cuid())
+  investmentId  String
+  name          String
+  feeType       String // recurring|one_time
+  interval      String
+  yearValuesJson Json
+  investment    Investment @relation(fields: [investmentId], references: [id])
+}
+
+model Timeline {
+  id         String      @id @default(cuid())
+  scenarioId String      @unique
+  scenario   Scenario    @relation(fields: [scenarioId], references: [id])
+  phases     Phase[]
+  rampPhases RampPhase[]
+}
+
+model Phase {
+  id         String   @id @default(cuid())
+  timelineId String
+  name       String
+  startMonth Int
+  endMonth   Int
+  timeline   Timeline @relation(fields: [timelineId], references: [id])
+}
+
+model RampPhase {
+  id         String   @id @default(cuid())
+  timelineId String
+  startMonth Int
+  endMonth   Int
+  rampPct    Float    @default(1.0)
+  timeline   Timeline @relation(fields: [timelineId], references: [id])
+}
+
+model CustomerSurvey {
+  id             String           @id @default(cuid())
+  businessCaseId String           @unique
+  businessCase   BusinessCase     @relation(fields: [businessCaseId], references: [id])
+  responses      SurveyResponse[]
+}
+
+model SurveyResponse {
+  id             String         @id @default(cuid())
+  surveyId       String
+  inputRefName   String
+  submittedValue Float
+  attributedTo   String?
+  comment        String?
+  status         String         @default("pending") // pending|accepted|dismissed
+  survey         CustomerSurvey @relation(fields: [surveyId], references: [id])
+}
+
+model Comment {
+  id              String       @id @default(cuid())
+  workspaceId     String
+  businessCaseId  String
+  authorLabel     String
+  body            String
+  targetKind      String
+  targetId        String
+  parentCommentId String?
+  resolved        Boolean      @default(false)
+  createdAt       DateTime     @default(now())
+  businessCase    BusinessCase @relation(fields: [businessCaseId], references: [id])
+
+  @@index([businessCaseId])
+}
+
+// ── Value Realization (actuals) ──────────────────────────────────────
+model Measurement {
+  id                 String    @id @default(cuid())
+  workspaceId        String
+  calcInputId        String
+  month              String // YYYY-MM
+  value              Float
+  source             String    @default("manual") // manual|csv|warehouse|customer_reported
+  warehouseMappingId String?
+  createdAt          DateTime  @default(now())
+  calcInput          CalcInput @relation(fields: [calcInputId], references: [id])
+
+  @@unique([calcInputId, month])
+  @@index([workspaceId])
+}
+
+model Milestone {
+  id             String   @id @default(cuid())
+  workspaceId    String
+  scenarioId     String
+  name           String
+  scope          String
+  startMonth     String
+  plannedEndMonth String
+  endMonth       String?
+  scenario       Scenario @relation(fields: [scenarioId], references: [id])
+
+  @@index([scenarioId])
+}
+
+model MilestoneUseCase {
+  milestoneId   String
+  useCaseCardId String
+
+  @@id([milestoneId, useCaseCardId])
+}
+
+model ValueSummary {
+  id                    String   @id @default(cuid())
+  scenarioId            String   @unique
+  realizedToDateMinor   Int      @default(0)
+  estimatedToDateMinor  Int      @default(0)
+  perUseCaseJson        Json
+  overTimeJson          Json
+  computedAt            DateTime @default(now())
+  scenario              Scenario @relation(fields: [scenarioId], references: [id])
+}
+
+// ── Analytics read model ─────────────────────────────────────────────
+model BusinessCaseSummary {
+  id                     String   @id @default(cuid())
+  workspaceId            String
+  businessCaseId         String   @unique
+  accountName            String?
+  ownerName              String?
+  currency               String
+  annualBenefitMinor     Int      @default(0)
+  annualInvestmentMinor  Int      @default(0)
+  roi                    Float?
+  paybackMonths          Int?
+  contractLengthMonths   Int
+  useCaseCount           Int      @default(0)
+  levelOfDetail          String
+  numberOfVisits         Int      @default(0)
+  externalCollaborators  Int      @default(0)
+  scenarioMode           String?
+  valueRealizedToDateMinor Int    @default(0)
+  status                 String?
+  stage                  String?
+  url                    String?
+  createdAt              DateTime
+  updatedAt              DateTime
+
+  @@index([workspaceId])
+}
+
+// ── Sharing / external ───────────────────────────────────────────────
+model SharedLink {
+  id                 String                 @id @default(cuid())
+  workspaceId        String
+  businessCaseId     String
+  token              String                 @unique
+  accessLevel        String                 @default("present_readonly")
+  scope              String                 @default("view")
+  requireEmailVerify Boolean                @default(true)
+  expiresAt          DateTime?
+  revokedAt          DateTime?
+  createdAt          DateTime               @default(now())
+  collaborators      ExternalCollaborator[]
+  visits             ShareVisit[]
+
+  @@index([businessCaseId])
+}
+
+model ExternalCollaborator {
+  id           String     @id @default(cuid())
+  workspaceId  String
+  sharedLinkId String
+  email        String
+  verified     Boolean    @default(false)
+  role         String
+  sharedLink   SharedLink @relation(fields: [sharedLinkId], references: [id])
+
+  @@index([workspaceId])
+}
+
+model ShareVisit {
+  id            String     @id @default(cuid())
+  sharedLinkId  String
+  verifiedEmail String?
+  verifiedAt    DateTime?
+  createdAt     DateTime   @default(now())
+  sharedLink    SharedLink @relation(fields: [sharedLinkId], references: [id])
+}
+
+// ── OAuth / tokens / idempotency ─────────────────────────────────────
+model OAuthClient {
+  id               String   @id @default(cuid())
+  workspaceId      String
+  clientId         String   @unique
+  clientSecret     String?
+  redirectUrisJson Json
+  grantTypesJson   Json
+  dynamic          Boolean  @default(false)
+  createdAt        DateTime @default(now())
+}
+
+model OAuthAuthCode {
+  code                String    @id
+  clientId            String
+  workspaceId         String
+  userId              String
+  scopes              String
+  codeChallenge       String
+  codeChallengeMethod String
+  redirectUri         String
+  expiresAt           DateTime
+  consumedAt          DateTime?
+}
+
+model AccessToken {
+  id          String    @id @default(cuid())
+  tokenHash   String    @unique
+  kind        String // oauth|pat
+  workspaceId String
+  userId      String
+  clientId    String?
+  scopes      String
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+}
+
+model RefreshToken {
+  id            String    @id @default(cuid())
+  tokenHash     String    @unique
+  accessTokenId String
+  workspaceId   String
+  userId        String
+  clientId      String
+  familyId      String
+  rotatedFrom   String?
+  usedAt        DateTime?
+  expiresAt     DateTime
+  hardExpiresAt DateTime
+  revokedAt     DateTime?
+}
+
+model IdempotencyKey {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  route        String
+  key          String
+  responseJson Json
+  statusCode   Int
+  createdAt    DateTime @default(now())
+
+  @@unique([workspaceId, route, key])
+}
+
+// ── Integrations / secrets / sync / export ───────────────────────────
+model Integration {
+  id             String   @id @default(cuid())
+  workspaceId    String
+  kind           String
+  connectorId    String
+  status         String   @default("disconnected")
+  configJson     Json
+  hasSecret      Boolean  @default(false)
+  cadenceSeconds Int      @default(900)
+
+  @@index([workspaceId])
+}
+
+model Secret {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  integrationId String
+  ciphertext    String
+  keyId         String
+  iv            String
+  tag           String
+  createdAt     DateTime @default(now())
+}
+
+model WarehouseSource {
+  id          String  @id @default(cuid())
+  workspaceId String
+  connectorId String
+  cursor      String?
+
+  @@index([workspaceId])
+}
+
+model WarehouseMetricMapping {
+  id          String @id @default(cuid())
+  workspaceId String
+  scenarioId  String
+  calcInputId String
+  metricId    String
+
+  @@unique([scenarioId, calcInputId])
+}
+
+model ByomServer {
+  id           String  @id @default(cuid())
+  workspaceId  String
+  url          String
+  protoVersion String  @default("2024-11-05")
+  authKind     String
+  secretId     String?
+  createdBy    String
+  enabled      Boolean @default(false)
+}
+
+model MockCrmWriteBack {
+  id                    String   @id @default(cuid())
+  workspaceId           String
+  externalOpportunityId String
+  payloadJson           Json
+  createdAt             DateTime @default(now())
+}
+
+model SyncRun {
+  id           String    @id @default(cuid())
+  workspaceId  String
+  connectorId  String
+  kind         String
+  startedAt    DateTime  @default(now())
+  finishedAt   DateTime?
+  status       String
+  rowsRead     Int       @default(0)
+  rowsApplied  Int       @default(0)
+  rowsRejected Int       @default(0)
+  cursorBefore String?
+  cursorAfter  String?
+  errorCode    String?
+  errorMessage String?
+
+  @@index([workspaceId, connectorId])
+}
+
+model ExportJob {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  businessCaseId String?
+  format         String
+  status         String
+  requestedBy    String
+  filePath       String?
+  rowCount       Int       @default(0)
+  createdAt      DateTime  @default(now())
+  expiresAt      DateTime?
+}
+
+// ── Webhooks ─────────────────────────────────────────────────────────
+model WebhookEndpoint {
+  id          String   @id @default(cuid())
+  workspaceId String
+  url         String
+  secretRef   String
+  eventTypes  String
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
+
+model WebhookDelivery {
+  id          String    @id @default(cuid())
+  endpointId  String
+  eventId     String
+  eventType   String
+  payloadJson Json
+  status      String
+  attempts    Int       @default(0)
+  nextAttempt DateTime?
+  lastError   String?
+  createdAt   DateTime  @default(now())
+}
+
+// ── Agent / audit / events ───────────────────────────────────────────
+model AgentSession {
+  id                  String         @id @default(cuid())
+  workspaceId         String
+  businessCaseId      String
+  userId              String
+  provider            String
+  model               String?
+  status              String         @default("active")
+  retrievalSnapshotRef String?
+  createdAt           DateTime       @default(now())
+  messages            AgentMessage[]
+}
+
+model AgentMessage {
+  id        String       @id @default(cuid())
+  sessionId String
+  role      String
+  content   String
+  planRef   String?
+  createdAt DateTime     @default(now())
+  session   AgentSession @relation(fields: [sessionId], references: [id])
+}
+
+model ProposedChange {
+  id                 String    @id @default(cuid())
+  workspaceId        String
+  sessionId          String
+  kind               String
+  targetRef          String
+  forwardCommandJson Json
+  inverseCommandJson Json
+  diffSummaryJson    Json
+  provenanceJson     Json
+  warningsJson       Json
+  status             String    @default("pending") // pending|approved|rejected
+  decidedBy          String?
+  decidedAt          DateTime?
+}
+
+model AuditEvent {
+  id             String   @id @default(cuid())
+  workspaceId    String
+  seq            Int
+  timestamp      DateTime @default(now())
+  actorType      String
+  actorId        String?
+  onBehalfOf     String?
+  action         String
+  objectType     String?
+  objectId       String?
+  outcome        String
+  reasonCode     String?
+  surface        String // ui|rest|mcp|agent|sync|seed
+  scopesUsed     String?
+  beforeRef      String?
+  afterRef       String?
+  requestId      String?
+  provenanceTags String?
+  prevHash       String?
+  hash           String // sha256(prevHash + canonical(record-without-hash))
+
+  @@unique([workspaceId, seq])
+  @@index([workspaceId, objectType, objectId])
+  @@index([workspaceId, action])
+}
+
+model DomainEvent {
+  id          String   @id @default(cuid())
+  workspaceId String
+  type        String
+  entityType  String
+  entityId    String
+  payloadJson Json
+  dispatched  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  @@index([workspaceId, dispatched])
+}

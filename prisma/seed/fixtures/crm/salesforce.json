@@ -1,0 +1,64 @@
+{
+  "_comment": "Mock Salesforce fixture (CA10). Native Salesforce field names; the connector applies SALESFORCE_FIELD_MAP to normalize. Amounts are USD dollars (converted to minor units by the connector). All data fictional \u2014 Northwind Analytics demo tenant.",
+  "accounts": [
+    {
+      "Id": "001SF000ContosoAA",
+      "Name": "Contoso Ltd",
+      "Industry": "Manufacturing",
+      "NumberOfEmployees": 1200,
+      "AnnualRevenue": 18500000
+    },
+    {
+      "Id": "001SF000FabrikamBB",
+      "Name": "Fabrikam Inc",
+      "Industry": "Retail",
+      "NumberOfEmployees": 800,
+      "AnnualRevenue": 12000000
+    },
+    {
+      "Id": "001SF000AdventureCC",
+      "Name": "Adventure Works",
+      "Industry": "Logistics",
+      "NumberOfEmployees": 450,
+      "AnnualRevenue": 9000000
+    }
+  ],
+  "opportunities": [
+    {
+      "Id": "006SF000ContosoExp",
+      "AccountId": "001SF000ContosoAA",
+      "Name": "Contoso Platform Expansion",
+      "StageName": "Proposal/Price Quote",
+      "Amount": 120000,
+      "CloseDate": "2026-03-15",
+      "OwnerEmail": "rep@northwind.example",
+      "CurrencyIsoCode": "USD",
+      "IsWon": false,
+      "IsClosed": false
+    },
+    {
+      "Id": "006SF000FabrikamRoll",
+      "AccountId": "001SF000FabrikamBB",
+      "Name": "Fabrikam Rollout",
+      "StageName": "Closed Won",
+      "Amount": 90000,
+      "CloseDate": "2026-01-20",
+      "OwnerEmail": "rep@northwind.example",
+      "CurrencyIsoCode": "USD",
+      "IsWon": true,
+      "IsClosed": true
+    },
+    {
+      "Id": "006SF000AdventureRen",
+      "AccountId": "001SF000AdventureCC",
+      "Name": "Adventure Works Renewal",
+      "StageName": "Closed Lost",
+      "Amount": 45000,
+      "CloseDate": "2026-02-10",
+      "OwnerEmail": "rep@northwind.example",
+      "CurrencyIsoCode": "USD",
+      "IsWon": false,
+      "IsClosed": true
+    }
+  ]
+}

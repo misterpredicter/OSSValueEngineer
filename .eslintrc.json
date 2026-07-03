@@ -1,0 +1,48 @@
+{
+  "root": true,
+  "extends": ["next/core-web-vitals", "next/typescript"],
+  "rules": {
+    "no-restricted-properties": [
+      "error",
+      { "object": "Date", "property": "now", "message": "Domain logic must use the injected clock (src/lib/clock.ts), not Date.now()." },
+      { "object": "Math", "property": "random", "message": "Domain logic must use the injected idGen/random (src/lib/ids.ts), not Math.random()." }
+    ],
+    "no-restricted-syntax": [
+      "error",
+      { "selector": "NewExpression[callee.name='Function']", "message": "The Function constructor is banned (formula engine must never eval)." },
+      { "selector": "CallExpression[callee.name='eval']", "message": "eval is banned everywhere in OpenValue." }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["src/**/*.ts", "src/**/*.tsx"],
+      "excludedFiles": ["src/server/db/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@prisma/client",
+                "message": "Raw Prisma client may only be imported inside src/server/db/. Use TenantRepo / a service instead."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["**/server/db/client", "**/server/db/client.*"],
+                "message": "Import the raw Prisma client only from within src/server/db/."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx", "tests/**", "scripts/**", "prisma/seed/**"],
+      "rules": {
+        "no-restricted-properties": "off",
+        "no-restricted-imports": "off"
+      }
+    }
+  ]
+}

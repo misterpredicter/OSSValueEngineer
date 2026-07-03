@@ -1,0 +1,51 @@
+{
+  "name": "openvalue",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenValue — open-source Value Intelligence platform",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:setup": "prisma db push --skip-generate && prisma generate",
+    "seed": "tsx prisma/seed/seed.ts",
+    "db:check": "tsx scripts/db-check.ts",
+    "lint": "eslint . --ext .ts,.tsx",
+    "typecheck": "tsc --noEmit"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed/seed.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.29.0",
+    "@noble/hashes": "1.8.0",
+    "@prisma/client": "6.19.3",
+    "next": "15.5.20",
+    "otplib": "12.0.1",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "recharts": "3.9.1",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@testing-library/react": "16.3.2",
+    "@testing-library/user-event": "14.6.1",
+    "@types/node": "22.19.4",
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "4.7.0",
+    "eslint": "8.57.1",
+    "eslint-config-next": "15.5.20",
+    "jsdom": "25.0.1",
+    "prisma": "6.19.3",
+    "tsx": "4.22.5",
+    "typescript": "5.9.3",
+    "vitest": "3.2.6"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,5 @@
+account,metricId,value,measuredAt,cursor,period
+FABRIKAM,minutes_saved_per_ticket,4.0,2026-01-31T00:00:00Z,2026-01-31T00:00:00Z,2026-01
+FABRIKAM,minutes_saved_per_ticket,5.5,2026-02-28T00:00:00Z,2026-02-28T00:00:00Z,2026-02
+FABRIKAM,deals_per_month,48.0,2026-01-31T00:00:00Z,2026-01-31T00:00:01Z,2026-01
+FABRIKAM,deals_per_month,55.0,2026-02-28T00:00:00Z,2026-02-28T00:00:01Z,2026-02

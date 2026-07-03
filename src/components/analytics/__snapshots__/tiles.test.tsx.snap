@@ -1,0 +1,18 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`responsive tile grid > reflow snapshot: the grid container renders its tiles in a single responsive track 1`] = `
+<div
+  data-testid="analytics-tile-grid"
+  role="list"
+  style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--ov-space-4); align-items: stretch; width: 100%;"
+>
+  <div>
+    A
+  </div>
+  <div
+    style="grid-column: 1 / -1;"
+  >
+    B (full width)
+  </div>
+</div>
+`;
